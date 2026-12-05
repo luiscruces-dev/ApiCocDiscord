@@ -190,6 +190,14 @@ class Cagarse(commands.Cog):
                         continue
                     storage.marcar_cagada_avisada(self.db, war.start_time.raw_time, war.opponent.tag, ataque.order)
 
+                    # Se marca igual arriba para que no reaparezca cuando venza el silencio.
+                    # Los elogios si pasan: al silenciado le conviene que se vean.
+                    if pool is not FRASES_ELOGIO and config.cagadas_silenciadas(miembro.name):
+                        logging.getLogger("apicocdiscord").info(
+                            "revisar_ataques: cagada de %s silenciada", miembro.name
+                        )
+                        continue
+
                     jids = storage.jids_de_tag(self.db, miembro.tag)
                     if jids:
                         mencion = " ".join(f"@{jid.split('@')[0]}" for jid in jids)
@@ -237,6 +245,12 @@ class Cagarse(commands.Cog):
                     if storage.ataque_cwl_avisado(self.db, war.start_time.raw_time, war.opponent.tag, ataque.order):
                         continue
                     storage.marcar_ataque_cwl_avisado(self.db, war.start_time.raw_time, war.opponent.tag, ataque.order)
+
+                    if config.cagadas_silenciadas(miembro.name):
+                        logging.getLogger("apicocdiscord").info(
+                            "revisar_ataques_cwl: ataque de %s silenciado", miembro.name
+                        )
+                        continue
 
                     jids = storage.jids_de_tag(self.db, miembro.tag)
                     if jids:
