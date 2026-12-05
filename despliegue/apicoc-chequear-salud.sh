@@ -29,18 +29,31 @@ for servicio in apicoc-discord apicoc-whatsapp; do
     || problemas+=("el servicio ${servicio} esta caido")
 done
 
+# Se parsea el JSON en vez de buscar substrings: aiohttp serializa
+# {"ok": true} con espacios y el puente {"conectado":true} sin ellos, asi que
+# cualquier patron de texto anda con uno y falla con el otro.
+campo_verdadero() {
+  python3 -c '
+import json, sys
+try:
+    print("si" if json.load(sys.stdin).get(sys.argv[1]) is True else "no")
+except Exception:
+    print("no")
+' "$1" 2>/dev/null
+}
+
 token=$(grep -m1 '^BRIDGE_TOKEN=' "$ENV_PUENTE" 2>/dev/null | cut -d= -f2- | tr -d '"'\''\r')
 if [[ -n "$token" ]]; then
-  respuesta=$(curl -s -m 10 http://127.0.0.1:3001/status \
-    -H "Authorization: Bearer ${token}" 2>/dev/null) || respuesta=""
-  [[ "$respuesta" == *'"conectado":true'* ]] \
+  conectado=$(curl -s -m 10 http://127.0.0.1:3001/status \
+    -H "Authorization: Bearer ${token}" 2>/dev/null | campo_verdadero conectado)
+  [[ "$conectado" == si ]] \
     || problemas+=("el puente no esta conectado a WhatsApp")
 else
   problemas+=("no se puede leer el token del puente")
 fi
 
-salud_bot=$(curl -s -m 10 http://127.0.0.1:8081/salud 2>/dev/null) || salud_bot=""
-[[ "$salud_bot" == *'"ok":true'* ]] \
+bot_ok=$(curl -s -m 10 http://127.0.0.1:8081/salud 2>/dev/null | campo_verdadero ok)
+[[ "$bot_ok" == si ]] \
   || problemas+=("el bot no responde o se desconecto de Discord")
 
 getent hosts cocproxy.royaleapi.dev >/dev/null 2>&1 \
