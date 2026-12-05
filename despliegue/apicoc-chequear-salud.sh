@@ -24,10 +24,14 @@ archivo_desde=$ESTADO_DIR/falla-desde
 
 problemas=()
 
-for servicio in apicoc-discord apicoc-whatsapp; do
-  systemctl is-active --quiet "${servicio}.service" \
-    || problemas+=("el servicio ${servicio} esta caido")
-done
+# El texto va en lenguaje del clan, no nombres de units: "apicoc-discord esta
+# caido" suena a problema de Discord y el clan no usa Discord.
+if ! systemctl is-active --quiet apicoc-discord.service; then
+  problemas+=("el bot esta caido")
+fi
+if ! systemctl is-active --quiet apicoc-whatsapp.service; then
+  problemas+=("el puente de WhatsApp esta caido")
+fi
 
 # Se parsea el JSON en vez de buscar substrings: aiohttp serializa
 # {"ok": true} con espacios y el puente {"conectado":true} sin ellos, asi que
@@ -52,9 +56,13 @@ else
   problemas+=("no se puede leer el token del puente")
 fi
 
+# A proposito no se mira "discord": el clan no usa Discord, asi que una caida
+# del gateway no es algo por lo que valga avisar. Lo que le importa al clan son
+# los avisos automaticos, y esos salen por el puente, que se chequea aparte.
 bot_ok=$(curl -s -m 10 http://127.0.0.1:8081/salud 2>/dev/null | campo_verdadero ok)
-[[ "$bot_ok" == si ]] \
-  || problemas+=("el bot no responde o se desconecto de Discord")
+if [[ "$bot_ok" != si ]]; then
+  problemas+=("el bot no responde: no esta sirviendo los comandos de WhatsApp")
+fi
 
 getent hosts cocproxy.royaleapi.dev >/dev/null 2>&1 \
   || problemas+=("el servidor no esta resolviendo DNS")

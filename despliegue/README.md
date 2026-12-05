@@ -61,7 +61,19 @@ cat /var/lib/apicoc-salud/estado                # ok | falla
 
 El chequeo de salud corre cada 2 min y prueba cuatro cosas: que las dos units
 esten activas, que el puente este conectado a WhatsApp (`/status`), que el bot
-responda y siga en Discord (`/salud`) y que el servidor resuelva DNS.
+responda (`/salud`) y que el servidor resuelva DNS.
+
+**No avisa por Discord.** El clan no usa Discord, asi que una caida del gateway
+no es motivo de aviso: `/salud` devuelve `discord` y `latencia_discord_ms` solo
+como informacion, y `ok` dice unicamente si el bot esta vivo y sirviendo los
+comandos de WhatsApp. Los textos de los avisos tampoco nombran units
+(`apicoc-discord`), que sonarian a un problema de Discord.
+
+Queda un hueco conocido por esta decision: si el bot reinicia y **nunca** logra
+conectarse a Discord, los loops automaticos no arrancan (discord.py los gatea
+con `wait_until_ready()`) y el clan deja de recibir avisos sin que nada lo
+reporte. Una vez arrancados, los loops siguen andando aunque Discord se caiga,
+asi que solo aplica al arranque.
 
 Avisa recien a la **segunda** falla seguida, porque el puente se desconecta ~1s
 cada 50 min cuando WhatsApp cicla el socket y eso no es una falla. Avisa una

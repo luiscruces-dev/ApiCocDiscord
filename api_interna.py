@@ -56,11 +56,13 @@ def _crear_app(bot) -> web.Application:
     async def salud(request: web.Request) -> web.Response:
         """Para el chequeo de salud del servidor. Sin token: es solo localhost y no expone nada."""
         latencia = bot.latency
-        conectado = bot.is_ready() and not bot.is_closed()
         return web.json_response({
-            "ok": conectado,
-            "discord": conectado,
-            "latencia_ms": round(latencia * 1000) if latencia == latencia else None,
+            # Si esto responde, el proceso esta vivo y sirviendo comandos de WhatsApp.
+            "ok": True,
+            "comandos_wa": len(getattr(bot, "comandos_wa", {})),
+            # Informativo nada mas: el clan no usa Discord, no se avisa por esto.
+            "discord": bot.is_ready() and not bot.is_closed(),
+            "latencia_discord_ms": round(latencia * 1000) if latencia == latencia else None,
         })
 
     app.router.add_post("/comando", comando)
