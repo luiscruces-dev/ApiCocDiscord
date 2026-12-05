@@ -53,7 +53,18 @@ def _crear_app(bot) -> web.Application:
             "menciones": menciones,
         })
 
+    async def salud(request: web.Request) -> web.Response:
+        """Para el chequeo de salud del servidor. Sin token: es solo localhost y no expone nada."""
+        latencia = bot.latency
+        conectado = bot.is_ready() and not bot.is_closed()
+        return web.json_response({
+            "ok": conectado,
+            "discord": conectado,
+            "latencia_ms": round(latencia * 1000) if latencia == latencia else None,
+        })
+
     app.router.add_post("/comando", comando)
+    app.router.add_get("/salud", salud)
     return app
 
 

@@ -11,6 +11,10 @@ proyecto). Todo esto vive en el repo para no editarlo a mano en el servidor.
 | `apicoc-discord.service.d/limites.conf` | `/etc/systemd/system/apicoc-discord.service.d/` | Idem para el bot |
 | `apicoc-chequear-dns.sh` | `/usr/local/sbin/` | Destraba el stub DNS local si deja de resolver |
 | `apicoc-chequear-dns.service` + `.timer` | `/etc/systemd/system/` | Corre el chequeo cada 2 min |
+| `apicoc-chequear-salud.sh` | `/usr/local/sbin/` | Avisa por WhatsApp cuando el bot se rompe y cuando vuelve |
+| `apicoc-chequear-salud.service` + `.timer` | `/etc/systemd/system/` | Corre el chequeo cada 2 min |
+| `apicoc-avisar.sh` | `/usr/local/sbin/` | Manda un mensaje por WhatsApp via el puente |
+| `apicoc-avisos.conf` | `/etc/apicoc-avisos.conf` | A que chat van los avisos |
 | `journald-apicoc.conf` | `/etc/systemd/journald.conf.d/apicoc.conf` | Tope de 500M al journal |
 
 Son drop-ins: no reemplazan las units, les agregan campos encima. Las units
@@ -29,12 +33,14 @@ sudo install -m 644 apicoc-whatsapp.service.d/limites.conf \
 sudo install -m 644 apicoc-discord.service.d/limites.conf \
   /etc/systemd/system/apicoc-discord.service.d/limites.conf
 sudo install -m 644 journald-apicoc.conf /etc/systemd/journald.conf.d/apicoc.conf
-sudo install -m 755 apicoc-chequear-dns.sh /usr/local/sbin/apicoc-chequear-dns.sh
-sudo install -m 644 apicoc-chequear-dns.service apicoc-chequear-dns.timer /etc/systemd/system/
+sudo install -m 755 apicoc-chequear-dns.sh apicoc-chequear-salud.sh apicoc-avisar.sh /usr/local/sbin/
+sudo install -m 644 apicoc-chequear-dns.service apicoc-chequear-dns.timer                     apicoc-chequear-salud.service apicoc-chequear-salud.timer /etc/systemd/system/
+# No lo sobreescribe si ya existe, para no perder el destino configurado.
+[ -f /etc/apicoc-avisos.conf ] || sudo install -m 644 apicoc-avisos.conf /etc/apicoc-avisos.conf
 
 sudo systemctl daemon-reload
 sudo systemctl restart systemd-journald
-sudo systemctl enable --now apicoc-chequear-dns.timer
+sudo systemctl enable --now apicoc-chequear-dns.timer apicoc-chequear-salud.timer
 sudo systemctl restart apicoc-whatsapp.service apicoc-discord.service
 ```
 
@@ -44,8 +50,33 @@ sudo systemctl restart apicoc-whatsapp.service apicoc-discord.service
 systemctl show apicoc-whatsapp.service -p MemoryMax -p MemoryHigh -p Restart
 systemctl list-timers apicoc-chequear-dns.timer --no-pager
 journalctl --disk-usage
-journalctl -t apicoc-chequear-dns --no-pager   # que decidio el chequeo de DNS
+journalctl -t apicoc-chequear-dns --no-pager     # que decidio el chequeo de DNS
+journalctl -t apicoc-chequear-salud --no-pager  # que vio el chequeo de salud
+journalctl -t apicoc-avisar --no-pager          # si los avisos se entregaron
+curl -s localhost:8081/salud                    # salud del bot
+cat /var/lib/apicoc-salud/estado                # ok | falla
 ```
+
+## El aviso de caidas
+
+El chequeo de salud corre cada 2 min y prueba cuatro cosas: que las dos units
+esten activas, que el puente este conectado a WhatsApp (`/status`), que el bot
+responda y siga en Discord (`/salud`) y que el servidor resuelva DNS.
+
+Avisa recien a la **segunda** falla seguida, porque el puente se desconecta ~1s
+cada 50 min cuando WhatsApp cicla el socket y eso no es una falla. Avisa una
+sola vez por episodio, y otra vez cuando vuelve, con cuanto duro.
+
+No usa `OnFailure=` de systemd a proposito: con `Restart=always` la unit nunca
+entra en estado failed, asi que `OnFailure` no dispararia nunca. Y el peor caso
+real (3-dic-2026) fue el puente *activo* pero sin conexion a WhatsApp durante
+11h, que para systemd no es una falla.
+
+**Limite conocido:** los avisos salen por el propio puente de WhatsApp. Si el
+puente se cae, `apicoc-avisar.sh` reintenta 8 veces en ~2 min, que alcanza para
+el caso normal (vuelve en 10s). Si el puente queda muerto de verdad, el aviso
+no sale y queda en el journal. Para cubrir eso haria falta un monitor **fuera**
+de esta maquina.
 
 ## Ojo
 

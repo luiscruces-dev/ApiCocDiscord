@@ -1,0 +1,12 @@
+[Unit]
+Description=Chequeo periodico de salud de ApiCocDiscord
+
+[Timer]
+# Margen tras el arranque para que los dos servicios lleguen a conectarse.
+OnBootSec=5min
+OnUnitActiveSec=2min
+AccuracySec=15s
+Unit=apicoc-chequear-salud.service
+
+[Install]
+WantedBy=timers.target

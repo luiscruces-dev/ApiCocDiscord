@@ -1,0 +1,7 @@
+[Unit]
+Description=Chequeo de salud de los servicios de ApiCocDiscord
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/apicoc-chequear-salud.sh

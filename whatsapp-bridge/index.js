@@ -314,19 +314,22 @@ function autenticar(req, res, next) {
 }
 
 app.post("/send", autenticar, async (req, res) => {
-  const { text, mentions } = req.body || {};
+  const { text, mentions, to } = req.body || {};
   if (!text || typeof text !== "string") {
     return res.status(400).json({ error: 'Falta "text" (string) en el body' });
   }
   if (!conectado || !sock) {
     return res.status(503).json({ error: "WhatsApp no esta conectado todavia" });
   }
-  if (!GROUP_ID) {
-    return res.status(500).json({ error: "Falta WHATSAPP_GROUP_ID en .env (usa GET /grupos para encontrarlo)" });
+  // Sin "to" va al grupo del clan, como siempre. Los avisos de que algo se
+  // rompio usan "to" para no mezclarse con lo que le interesa al clan.
+  const destino = typeof to === "string" && to.trim() ? to.trim() : GROUP_ID;
+  if (!destino) {
+    return res.status(500).json({ error: 'Falta "to" en el body o WHATSAPP_GROUP_ID en .env (usa GET /grupos para encontrarlo)' });
   }
 
   try {
-    const enviado = await enviarConDelay(GROUP_ID, { text, mentions: Array.isArray(mentions) ? mentions : [] });
+    const enviado = await enviarConDelay(destino, { text, mentions: Array.isArray(mentions) ? mentions : [] });
     registrarMensajePropio(enviado?.key?.id);
     res.json({ ok: true });
   } catch (err) {

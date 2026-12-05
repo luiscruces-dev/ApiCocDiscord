@@ -52,3 +52,11 @@ fi
 echo "$ahora" > "$MARCA"
 registrar "Stub DNS trabado y el upstream ${upstream:-desconocido} responde: reinicio systemd-resolved."
 systemctl restart systemd-resolved
+
+# Vale avisar: si esto pasa seguido, el problema es otro y hay que mirarlo.
+sleep 5
+if stub_responde; then
+  /usr/local/sbin/apicoc-avisar.sh "🔧 El DNS del servidor se habia trabado y lo destrabe reiniciando systemd-resolved. El bot sigue andando." || true
+else
+  registrar "Reinicie resolved pero el stub sigue sin resolver."
+fi
