@@ -1,0 +1,7 @@
+[Unit]
+Description=Destraba el stub DNS local si dejo de resolver (ApiCocDiscord)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/apicoc-chequear-dns.sh

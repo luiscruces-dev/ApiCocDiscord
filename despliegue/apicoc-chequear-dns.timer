@@ -1,0 +1,11 @@
+[Unit]
+Description=Chequeo periodico del DNS para los servicios de ApiCocDiscord
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=15s
+Unit=apicoc-chequear-dns.service
+
+[Install]
+WantedBy=timers.target
