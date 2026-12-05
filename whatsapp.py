@@ -27,6 +27,13 @@ def formatear_para_whatsapp(texto: str) -> str:
     return texto
 
 
+REINTENTOS_ENVIO = 3
+ESPERA_REINTENTO_BASE_S = 2
+# El puente devuelve 503 durante el segundo que tarda en reconectar, y WhatsApp
+# cicla el socket cada ~50 min. Sin reintento, el aviso que cae ahí se pierde.
+ESTADOS_TRANSITORIOS = {502, 503, 504}
+
+
 async def enviar(texto: str, mentions: list[str] | None = None) -> tuple[bool, str]:
     """Reenvía texto al grupo de WhatsApp vía whatsapp-bridge. Devuelve (ok, detalle)."""
     if not configurado():
@@ -36,15 +43,36 @@ async def enviar(texto: str, mentions: list[str] | None = None) -> tuple[bool, s
     headers = {"Authorization": f"Bearer {config.WHATSAPP_BRIDGE_TOKEN}"}
     body = {"text": texto, "mentions": mentions or []}
 
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(url, json=body, headers=headers)
-    except httpx.RequestError as e:
-        log.warning("whatsapp.enviar: no se pudo contactar el puente (%s)", e)
-        return False, "No se pudo contactar el puente de WhatsApp (¿está corriendo?)."
+    detalle = "No se pudo enviar al grupo de WhatsApp."
+    for intento in range(1, REINTENTOS_ENVIO + 1):
+        resp = None
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.post(url, json=body, headers=headers)
+        except httpx.RequestError as e:
+            motivo = f"no se pudo contactar el puente ({e})"
+            detalle = "No se pudo contactar el puente de WhatsApp (¿está corriendo?)."
+        else:
+            if resp.status_code == 200:
+                if intento > 1:
+                    log.info("whatsapp.enviar: enviado en el intento %d.", intento)
+                return True, "Enviado."
+            motivo = f"el puente respondió {resp.status_code}: {resp.text}"
+            detalle = f"El puente respondió con error ({resp.status_code})."
 
-    if resp.status_code == 200:
-        return True, "Enviado."
+        transitorio = resp is None or resp.status_code in ESTADOS_TRANSITORIOS
+        if not transitorio or intento == REINTENTOS_ENVIO:
+            log.warning("whatsapp.enviar: %s", motivo)
+            return False, detalle
 
-    log.warning("whatsapp.enviar: el puente respondió %s: %s", resp.status_code, resp.text)
-    return False, f"El puente respondió con error ({resp.status_code})."
+        espera = ESPERA_REINTENTO_BASE_S * 2 ** (intento - 1)
+        log.info(
+            "whatsapp.enviar: %s — reintento %d/%d en %ds",
+            motivo,
+            intento + 1,
+            REINTENTOS_ENVIO,
+            espera,
+        )
+        await asyncio.sleep(espera)
+
+    return False, detalle

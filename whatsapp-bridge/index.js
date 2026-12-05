@@ -158,18 +158,87 @@ async function manejarMensajeEntrante(msg) {
   }
 }
 
+const RECONEXION_BASE_MS = 1000;
+const RECONEXION_MAX_MS = 5 * 60 * 1000;
+const WATCHDOG_INTERVALO_MS = 60 * 1000;
+const MAX_DESCONECTADO_MS = 5 * 60 * 1000;
+
+let versionBaileys = null;
+let versionConsultada = false;
+let intentosReconexion = 0;
+let reconexionProgramada = false;
+let iniciandoConexion = false;
+let sesionCerrada = false;
+let generacionSocket = 0;
+let desconectadoDesde = Date.now();
+
+// Se consulta una sola vez: antes corria en cada reintento, y en una tormenta
+// de reconexiones eso son miles de requests HTTP y de consultas DNS.
+async function obtenerVersionBaileys() {
+  if (versionConsultada) return versionBaileys;
+  versionConsultada = true;
+  try {
+    const { version } = await fetchLatestBaileysVersion();
+    versionBaileys = version;
+  } catch (err) {
+    console.warn("No se pudo consultar la version de Baileys, uso la de la libreria:", err.message);
+  }
+  return versionBaileys;
+}
+
+function desmontarSocket(anterior) {
+  if (!anterior) return;
+  try {
+    anterior.ev.removeAllListeners();
+  } catch {}
+  try {
+    anterior.end(undefined);
+  } catch {}
+}
+
+// Un solo reintento en vuelo: sin esto el close de un socket viejo arrancaba
+// otra cadena y las reconexiones se multiplicaban.
+function programarReconexion() {
+  if (reconexionProgramada || iniciandoConexion || sesionCerrada) return;
+  reconexionProgramada = true;
+  const espera = Math.min(RECONEXION_BASE_MS * 2 ** intentosReconexion, RECONEXION_MAX_MS);
+  intentosReconexion += 1;
+  console.log(`Conexion cortada, reintento ${intentosReconexion} en ${Math.round(espera / 1000)}s...`);
+  setTimeout(() => {
+    reconexionProgramada = false;
+    iniciarWhatsApp().catch((err) => {
+      console.error("Fallo al reiniciar la conexion de WhatsApp:", err);
+      programarReconexion();
+    });
+  }, espera);
+}
+
 async function iniciarWhatsApp() {
-  const { state, saveCreds } = await useMultiFileAuthState("auth_info");
-  const { version } = await fetchLatestBaileysVersion();
+  if (iniciandoConexion) return;
+  iniciandoConexion = true;
 
-  sock = makeWASocket({
-    version,
-    auth: state,
-  });
+  const miGeneracion = ++generacionSocket;
+  const anterior = sock;
+  sock = null;
+  conectado = false;
+  desmontarSocket(anterior);
 
-  sock.ev.on("creds.update", saveCreds);
+  let actual;
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState("auth_info");
+    const version = await obtenerVersionBaileys();
 
-  sock.ev.on("messages.upsert", ({ messages, type }) => {
+    actual = makeWASocket({
+      version,
+      auth: state,
+    });
+    sock = actual;
+    actual.ev.on("creds.update", saveCreds);
+  } finally {
+    iniciandoConexion = false;
+  }
+
+  actual.ev.on("messages.upsert", ({ messages, type }) => {
     if (type !== "notify") return;
     for (const msg of messages) {
       if (GROUP_ID && msg.key.remoteJid === GROUP_ID) {
@@ -189,7 +258,8 @@ async function iniciarWhatsApp() {
     }
   });
 
-  sock.ev.on("connection.update", (update) => {
+  actual.ev.on("connection.update", (update) => {
+    if (miGeneracion !== generacionSocket) return;
     const { connection, lastDisconnect, qr } = update;
 
     if (qr) {
@@ -199,23 +269,39 @@ async function iniciarWhatsApp() {
 
     if (connection === "close") {
       conectado = false;
+      desconectadoDesde = Date.now();
       const statusCode = lastDisconnect?.error instanceof Boom ? lastDisconnect.error.output?.statusCode : null;
-      const cerroSesion = statusCode === DisconnectReason.loggedOut;
-      if (cerroSesion) {
+      if (statusCode === DisconnectReason.loggedOut) {
+        sesionCerrada = true;
         console.log("Sesion cerrada desde el telefono. Borra la carpeta auth_info/ y volve a arrancar para re-vincular.");
       } else {
-        console.log("Conexion cortada, reintentando...");
-        iniciarWhatsApp();
+        programarReconexion();
       }
     } else if (connection === "open") {
       conectado = true;
+      desconectadoDesde = null;
+      intentosReconexion = 0;
       ultimoQR = null;
       console.log("Conectado a WhatsApp.");
     }
   });
 }
 
-iniciarWhatsApp();
+// Si el socket queda colgado sin emitir close nadie reintentaria: asi el puente
+// estuvo 11h mudo el 3-dic-2026.
+setInterval(() => {
+  if (conectado || reconexionProgramada || iniciandoConexion || sesionCerrada) return;
+  if (desconectadoDesde === null) return;
+  if (Date.now() - desconectadoDesde < MAX_DESCONECTADO_MS) return;
+  console.warn("Sin conexion a WhatsApp y sin reintento en vuelo, fuerzo reconexion.");
+  desconectadoDesde = Date.now();
+  programarReconexion();
+}, WATCHDOG_INTERVALO_MS);
+
+iniciarWhatsApp().catch((err) => {
+  console.error("Fallo el arranque de la conexion de WhatsApp:", err);
+  programarReconexion();
+});
 
 const app = express();
 app.use(express.json());
